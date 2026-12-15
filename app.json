@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "Skindiary",
+    "slug": "skindiary",
+    "scheme": "skindiary",
+    "version": "1.0.0",
+    "icon": "./icon.png",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.laysasantos.skindiary",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.laysasantos.skindiary",
+      "adaptiveIcon": {
+        "foregroundImage": "./adaptive-icon.png",
+        "backgroundColor": "#1E2749"
+      }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": false,
+          "microphonePermission": false,
+          "photosPermission": "Permita que o Skindiary acesse suas fotos para adicionar imagens aos produtos."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./adaptive-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#FAFAFF"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "0c2e53c5-e50c-42d5-9c46-59c974c29f82"
+      }
+    },
+    "owner": "skindiary"
+  }
+}

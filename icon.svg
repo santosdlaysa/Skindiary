@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#a53d68"/><g fill="#fce8ef" transform="translate(256 256)"><ellipse cy="-83" rx="55" ry="95" transform="rotate(0)"/><ellipse cy="-83" rx="55" ry="95" transform="rotate(60)"/><ellipse cy="-83" rx="55" ry="95" transform="rotate(120)"/><ellipse cy="-83" rx="55" ry="95" transform="rotate(180)"/><ellipse cy="-83" rx="55" ry="95" transform="rotate(240)"/><ellipse cy="-83" rx="55" ry="95" transform="rotate(300)"/><circle r="39" fill="#e6a4bd"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#1E2749"/>
+  <g fill="#FAFAFF" transform="translate(256 256)">
+    <ellipse cy="-78" rx="48" ry="76"/>
+    <ellipse cy="-78" rx="48" ry="76" transform="rotate(60)"/>
+    <ellipse cy="-78" rx="48" ry="76" transform="rotate(120)"/>
+    <ellipse cy="-78" rx="48" ry="76" transform="rotate(180)"/>
+    <ellipse cy="-78" rx="48" ry="76" transform="rotate(240)"/>
+    <ellipse cy="-78" rx="48" ry="76" transform="rotate(300)"/>
+    <circle r="35" fill="#E4D9FF"/>
+    <circle r="12" fill="#273469"/>
+  </g>
+</svg>
