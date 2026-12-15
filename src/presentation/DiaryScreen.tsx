@@ -48,7 +48,6 @@ import {
   Screen,
   SectionTitle,
   styles as ui,
-  Title,
 } from "./components/UI";
 import { theme } from "./theme";
 
@@ -277,7 +276,7 @@ export function DiaryScreen({
         contentContainerStyle={s.content}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={s.header}>
+        {tab === "today" && <View style={s.header}>
           <View style={s.greetingBlock}>
             <Text style={s.greeting}>
               {firstName ? `Olá, ${firstName}! 👋` : "Olá! 👋"}
@@ -308,8 +307,8 @@ export function DiaryScreen({
               />
             </Svg>
           </Pressable>
-        </View>
-        {!['Sincronizado', 'Dados carregados'].includes(sync) && (
+        </View>}
+        {tab === "today" && !['Sincronizado', 'Dados carregados'].includes(sync) && (
           <View style={s.syncRow}>
             <View style={s.syncDot} />
             <Muted style={s.sync}>{sync}</Muted>
@@ -341,7 +340,6 @@ export function DiaryScreen({
           <WeekView
             selected={selected}
             shift={shift}
-            state={state}
             routine={routine}
             isChecked={isChecked}
             onOpen={(date) => {
@@ -377,9 +375,11 @@ export function DiaryScreen({
             onPress={() => setTab(item.id)}
             style={[s.tab, tab === item.id && s.tabActive]}
           >
-            <Text style={[s.tabIcon, tab === item.id && s.tabTextActive]}>
-              {item.icon}
-            </Text>
+            <View style={[s.tabIconWrap, tab === item.id && s.tabIconWrapActive]}>
+              <Text style={[s.tabIcon, tab === item.id && s.tabTextActive]}>
+                {item.icon}
+              </Text>
+            </View>
             <Text
               numberOfLines={1}
               style={[s.tabLabel, tab === item.id && s.tabTextActive]}
@@ -805,108 +805,120 @@ function ProductsView({
   };
   return (
     <>
-      <Title>Minha coleção</Title>
-      <Button title="＋ Adicionar produto" onPress={onAdd} />
-      {state.products.map((p) => (
-        <Card key={p.id}>
+      <View style={s.pageIntro}>
+        <Text style={s.pageTitle}>Seus produtos</Text>
+        <Text style={s.pageSubtitle}>Tudo o que faz parte do seu cuidado diário.</Text>
+      </View>
+      <Card style={s.collectionSummary}>
+        <View style={s.collectionMetric}>
+          <Text style={s.collectionNumber}>{state.products.length}</Text>
+          <Muted>na coleção</Muted>
+        </View>
+        <View style={s.metricDivider} />
+        <View style={s.collectionMetric}>
+          <Text style={s.collectionNumber}>{state.products.filter((p) => p.enabled).length}</Text>
+          <Muted>em uso</Muted>
+        </View>
+        <Pressable style={s.addProductButton} onPress={onAdd} accessibilityRole="button">
+          <Text style={s.addProductText}>＋ Adicionar</Text>
+        </Pressable>
+      </Card>
+      {state.products.length ? state.products.map((p) => (
+        <Card key={p.id} style={s.collectionCard}>
           <View style={s.productHeader}>
             <ProductPicture product={p} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.productName}>{p.name}</Text>
-              <Muted>{p.brand || "Sem marca"}</Muted>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={s.productName}>{p.name}</Text>
+              <Text numberOfLines={1} style={ui.muted}>{p.brand || "Sem marca"}</Text>
               <View style={s.pills}>
                 <Pill text={p.category} />
-                <Pill text={p.enabled ? "Ativo" : "Pausado"} />
+                <Pressable onPress={() => update(p, "toggle")} accessibilityRole="button">
+                  <View style={[s.statusPill, p.enabled && s.statusPillOn]}>
+                    <View style={[s.statusDot, p.enabled && s.statusDotOn]} />
+                    <Text style={[s.statusPillText, p.enabled && s.statusPillTextOn]}>{p.enabled ? "Em uso" : "Pausado"}</Text>
+                  </View>
+                </Pressable>
               </View>
             </View>
           </View>
-          {!!p.notes && <Body style={{ marginTop: 10 }}>{p.notes}</Body>}
-          <Muted style={{ marginTop: 8 }}>
-            {periodLabel[p.period]} · {p.days.map((d) => days[d]).join(", ")}
-            {p.expiry ? ` · Validade ${p.expiry}` : ""}
-          </Muted>
-          <View style={s.row}>
-            <Button
-              title="Editar"
-              variant="secondary"
-              onPress={() => onEdit(p)}
-            />
-            <Button
-              title={p.enabled ? "Pausar" : "Ativar"}
-              variant="secondary"
-              onPress={() => update(p, "toggle")}
-            />
-            <Button
-              title="Excluir"
-              variant="danger"
-              onPress={() => update(p, "delete")}
-            />
+          {!!p.notes && <Body style={s.productNotes}>{p.notes}</Body>}
+          <View style={s.productMeta}>
+            <Text style={s.productMetaText}>◷  {periodLabel[p.period]}</Text>
+            <Text style={s.productMetaText}>•  {p.days.map((d) => days[d]).join(", ")}</Text>
+          </View>
+          {p.expiry && <Muted style={s.expiryText}>Validade: {p.expiry}</Muted>}
+          <View style={s.productActions}>
+            <Button title="Editar" variant="secondary" onPress={() => onEdit(p)} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Excluir produto" onPress={() => update(p, "delete")} style={s.deleteButton}>
+              <Text style={s.deleteButtonText}>⌫</Text>
+            </Pressable>
           </View>
         </Card>
-      ))}
+      )) : (
+        <Card style={s.emptyCollection}>
+          <View style={s.emptyCollectionIcon}><Text style={{ fontSize: 27 }}>✧</Text></View>
+          <Text style={s.emptyTitle}>Sua coleção começa aqui</Text>
+          <Muted style={s.emptyDescription}>Adicione os produtos que você usa para organizar sua rotina de skincare.</Muted>
+          <Button title="＋ Adicionar primeiro produto" onPress={onAdd} />
+        </Card>
+      )}
     </>
   );
 }
 function WeekView({
   selected,
   shift,
-  state,
   routine,
   isChecked,
   onOpen,
 }: {
   selected: Date;
   shift: (n: number) => void;
-  state: DiaryState;
   routine: (d: Date, p: "am" | "pm") => Product[];
   isChecked: (d: Date, p: "am" | "pm", x: Product) => boolean;
   onOpen: (d: Date) => void;
 }) {
   const monday = new Date(selected);
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(monday);
+    d.setDate(d.getDate() + i);
+    const scheduled = [...routine(d, "am").map((p) => ({ p, period: "am" as const })), ...routine(d, "pm").map((p) => ({ p, period: "pm" as const }))];
+    return { date: d, scheduled, done: scheduled.filter(({ p, period }) => isChecked(d, period, p)).length };
+  });
+  const scheduledCount = weekDays.reduce((sum, day) => sum + day.scheduled.length, 0);
+  const completedCount = weekDays.reduce((sum, day) => sum + day.done, 0);
   return (
     <>
-      <Title>Minha semana</Title>
-      <View style={s.row}>
-        <Button
-          title="‹ Semana anterior"
-          variant="secondary"
-          onPress={() => shift(-7)}
-        />
-        <Button
-          title="Próxima ›"
-          variant="secondary"
-          onPress={() => shift(7)}
-        />
+      <View style={s.pageIntro}>
+        <Text style={s.pageTitle}>Sua semana</Text>
+        <Text style={s.pageSubtitle}>Acompanhe o ritmo dos seus cuidados.</Text>
       </View>
-      {Array.from({ length: 7 }, (_, i) => {
-        const d = new Date(monday);
-        d.setDate(d.getDate() + i);
-        const a = routine(d, "am"),
-          b = routine(d, "pm"),
-          n = a.length + b.length,
-          c =
-            a.filter((p) => isChecked(d, "am", p)).length +
-            b.filter((p) => isChecked(d, "pm", p)).length;
+      <Card style={s.weekSummary}>
+        <View style={s.weekSummaryTop}>
+          <View><Muted>Consistência da semana</Muted><Text style={s.weekSummaryCount}>{completedCount}<Text style={s.weekSummaryTotal}> / {scheduledCount} etapas</Text></Text></View>
+          <View style={s.weekSummaryBadge}><Text style={s.weekSummaryBadgeText}>{scheduledCount ? `${Math.round(completedCount / scheduledCount * 100)}%` : "—"}</Text></View>
+        </View>
+        <View style={s.weekProgressTrack}><View style={[s.weekProgressFill, { width: `${scheduledCount ? completedCount / scheduledCount * 100 : 0}%` }]} /></View>
+        <View style={s.weekNav}>
+          <Pressable onPress={() => shift(-7)} style={s.weekNavButton}><Text style={s.weekNavArrow}>‹</Text><Text style={s.weekNavText}>Semana anterior</Text></Pressable>
+          <Pressable onPress={() => shift(7)} style={s.weekNavButton}><Text style={s.weekNavText}>Próxima</Text><Text style={s.weekNavArrow}>›</Text></Pressable>
+        </View>
+      </Card>
+      {weekDays.map(({ date: d, scheduled, done: c }) => {
+        const a = routine(d, "am"), b = routine(d, "pm"), n = scheduled.length;
+        const isSelected = dateKey(d) === dateKey(selected);
         return (
-          <Card key={dateKey(d)}>
+          <Card key={dateKey(d)} style={[s.weekDayCard, isSelected && s.weekDaySelected]}>
             <View style={s.weekTop}>
-              <Text style={s.productName}>
-                {days[d.getDay()]} · {d.getDate()}/{d.getMonth() + 1}
-              </Text>
-              <Pill text={`${c}/${n}`} />
-              <Button
-                title="Abrir"
-                variant="secondary"
-                onPress={() => onOpen(d)}
-              />
+              <View style={s.weekDateBlock}><Text style={s.weekDateDay}>{days[d.getDay()]}</Text><Text style={s.weekDateNumber}>{d.getDate()}</Text></View>
+              <View style={s.weekDayContent}>
+                <View style={s.weekDayTitleRow}><Text style={s.weekDayTitle}>{isSelected ? "Dia selecionado" : "Rotina do dia"}</Text><Text style={s.weekDayProgress}>{c}/{n}</Text></View>
+                <View style={s.weekDayTrack}><View style={[s.weekDayFill, { width: `${n ? c / n * 100 : 0}%` }]} /></View>
+                <Text numberOfLines={1} style={s.weekDaySubtitle}>{n ? `${a.length ? "☀️ " + a.map((p) => p.brand || p.name).join(" · ") : ""}${a.length && b.length ? "   " : ""}${b.length ? "🌙 " + b.map((p) => p.brand || p.name).join(" · ") : ""}` : "Nenhum produto programado"}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${days[d.getDay()]}`} onPress={() => onOpen(d)} style={s.weekOpenButton}><Text style={s.weekOpenArrow}>›</Text></Pressable>
             </View>
-            <Muted>
-              ☀️ {a.map((p) => p.brand || p.name).join(" → ") || "—"}
-            </Muted>
-            <Muted>
-              🌙 {b.map((p) => p.brand || p.name).join(" → ") || "—"}
-            </Muted>
           </Card>
         );
       })}
@@ -918,23 +930,28 @@ function HistoryView({ state }: { state: DiaryState }) {
   const dayKeys = [...new Set(keys.map((k) => k.split("|")[0]))];
   return (
     <>
-      <Title>Histórico de check-ins</Title>
-      <Card style={s.hero}>
-        <Muted>Aplicações registradas</Muted>
-        <Text style={s.percent}>{keys.length}</Text>
-        <Muted>{dayKeys.length} dias de autocuidado</Muted>
+      <View style={s.pageIntro}>
+        <Text style={s.pageTitle}>Seu histórico</Text>
+        <Text style={s.pageSubtitle}>Cada cuidado conta na sua jornada.</Text>
+      </View>
+      <Card style={s.historySummary}>
+        <View style={s.historySummaryIcon}><Text style={{ fontSize: 25 }}>✦</Text></View>
+        <View style={s.historySummaryText}><Text style={s.historySummaryNumber}>{keys.length}</Text><Text style={s.historySummaryLabel}>aplicações registradas</Text></View>
+        <View style={s.historySummaryDivider} />
+        <View style={s.historySummaryText}><Text style={s.historySummaryNumber}>{dayKeys.length}</Text><Text style={s.historySummaryLabel}>dias de cuidado</Text></View>
       </Card>
       {dayKeys.length ? (
         dayKeys.map((day) => (
           <View key={day}>
-            <SectionTitle>
-              {new Date(`${day}T12:00:00`).toLocaleDateString("pt-BR", {
+            <View style={s.historyDateHeading}>
+              <View style={s.historyDateIcon}><Text style={s.historyDateDay}>{new Date(`${day}T12:00:00`).getDate()}</Text></View>
+              <View style={{ flex: 1 }}><Text style={s.historyDateTitle}>{new Date(`${day}T12:00:00`).toLocaleDateString("pt-BR", {
                 weekday: "long",
                 day: "numeric",
                 month: "long",
-              })}
-            </SectionTitle>
-            <Card>
+              })}</Text><Muted>{keys.filter((k) => k.startsWith(`${day}|`)).length} aplicações</Muted></View>
+            </View>
+            <Card style={s.historyCard}>
               {keys
                 .filter((k) => k.startsWith(`${day}|`))
                 .map((key) => {
@@ -967,10 +984,10 @@ function HistoryView({ state }: { state: DiaryState }) {
           </View>
         ))
       ) : (
-        <Card>
-          <Muted>
-            Marque um produto na rotina para registrar sua aplicação.
-          </Muted>
+        <Card style={s.emptyCollection}>
+          <View style={s.emptyCollectionIcon}><Text style={{ fontSize: 27 }}>◷</Text></View>
+          <Text style={s.emptyTitle}>Seu histórico está vazio</Text>
+          <Muted style={s.emptyDescription}>Marque um produto como aplicado na rotina para ver seus registros aqui.</Muted>
         </Card>
       )}
     </>
@@ -1001,21 +1018,17 @@ function JournalView({
   }, [dateKey(date), value.skin, value.note]);
   return (
     <>
-      <Title>Diário da pele</Title>
-      <View style={s.row}>
-        <Button
-          title="‹ Dia anterior"
-          variant="secondary"
-          onPress={() => shift(-1)}
-        />
-        <Pill text={dateKey(date)} />
-        <Button
-          title="Próximo ›"
-          variant="secondary"
-          onPress={() => shift(1)}
-        />
+      <View style={s.pageIntro}>
+        <Text style={s.pageTitle}>Diário da pele</Text>
+        <Text style={s.pageSubtitle}>Registre como sua pele se sente.</Text>
       </View>
-      <Card>
+      <Card style={s.journalCard}>
+        <View style={s.journalDateBar}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Dia anterior" onPress={() => shift(-1)} style={s.dateArrow}><Text style={s.dateArrowText}>‹</Text></Pressable>
+          <View style={s.journalDateCenter}><Text style={s.journalDateTitle}>{date.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</Text><Text style={s.journalDateSubtitle}>{dateKey(date) === dateKey(new Date()) ? "HOJE" : "REGISTRO DO DIA"}</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Próximo dia" onPress={() => shift(1)} style={s.dateArrow}><Text style={s.dateArrowText}>›</Text></Pressable>
+        </View>
+        <View style={s.journalDivider} />
         <Text style={ui.label}>Como está sua pele?</Text>
         <View style={s.chips}>
           {conditions.map((c) => (
@@ -1036,11 +1049,10 @@ function JournalView({
           onChangeText={setNote}
           multiline
           textAlignVertical="top"
-          style={{ minHeight: 100 }}
-          placeholder="Como sua pele reagiu hoje?"
+          style={s.journalNoteInput}
+          placeholder="Conte como sua pele reagiu hoje..."
         />
-        <Button
-          title="Salvar registro"
+        <Button title="Salvar registro do dia"
           onPress={() => {
             onSave({ skin, note });
             Alert.alert("Salvo", "Seu registro do diário foi salvo.");
@@ -1311,6 +1323,95 @@ function ChoiceRow<T extends string>({
 
 const s = StyleSheet.create({
   content: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 22 },
+  pageIntro: { marginTop: 4, marginBottom: 15 },
+  pageTitle: {
+    color: theme.colors.ink,
+    fontSize: 27,
+    lineHeight: 34,
+    fontWeight: "800",
+    letterSpacing: -0.7,
+  },
+  pageSubtitle: { color: theme.colors.muted, fontSize: 14, lineHeight: 20, marginTop: 3 },
+  collectionSummary: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 14,
+    backgroundColor: theme.colors.soft,
+    borderColor: theme.colors.soft,
+  },
+  collectionMetric: { flex: 1, alignItems: "center" },
+  collectionNumber: { color: theme.colors.primaryDark, fontSize: 20, fontWeight: "800" },
+  metricDivider: { width: 1, height: 34, backgroundColor: theme.colors.border },
+  addProductButton: {
+    backgroundColor: theme.colors.primaryDark,
+    borderRadius: 13,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+  },
+  addProductText: { color: theme.colors.surface, fontSize: 13, fontWeight: "700" },
+  collectionCard: { padding: 15 },
+  statusPill: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: theme.colors.canvas, borderRadius: 14, paddingHorizontal: 8, paddingVertical: 5 },
+  statusPillOn: { backgroundColor: theme.colors.soft },
+  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.muted },
+  statusDotOn: { backgroundColor: theme.colors.primary },
+  statusPillText: { color: theme.colors.muted, fontSize: 10, fontWeight: "700" },
+  statusPillTextOn: { color: theme.colors.primaryDark },
+  productNotes: { marginTop: 11 },
+  productMeta: { flexDirection: "row", flexWrap: "wrap", gap: 9, marginTop: 14, paddingTop: 11, borderTopWidth: 1, borderColor: theme.colors.border },
+  productMetaText: { color: theme.colors.muted, fontSize: 11, fontWeight: "600" },
+  expiryText: { marginTop: 7, fontSize: 11 },
+  productActions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 9, marginTop: 12 },
+  deleteButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: theme.colors.dangerBg },
+  deleteButtonText: { color: theme.colors.danger, fontSize: 22, fontWeight: "700" },
+  emptyCollection: { alignItems: "center", padding: 22, marginTop: 6 },
+  emptyCollectionIcon: { width: 60, height: 60, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.soft, marginBottom: 13 },
+  emptyTitle: { color: theme.colors.ink, fontSize: 17, fontWeight: "800", textAlign: "center" },
+  emptyDescription: { textAlign: "center", marginTop: 6, marginBottom: 18, lineHeight: 20 },
+  weekSummary: { padding: 17, backgroundColor: theme.colors.primaryDark, borderColor: theme.colors.primaryDark },
+  weekSummaryTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  weekSummaryCount: { color: theme.colors.surface, fontSize: 25, fontWeight: "800", marginTop: 5 },
+  weekSummaryTotal: { color: "#DADCF0", fontSize: 13, fontWeight: "500" },
+  weekSummaryBadge: { width: 52, height: 52, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
+  weekSummaryBadgeText: { color: theme.colors.surface, fontWeight: "800", fontSize: 15 },
+  weekProgressTrack: { height: 7, borderRadius: 5, backgroundColor: "rgba(255,255,255,0.2)", overflow: "hidden", marginTop: 14 },
+  weekProgressFill: { height: "100%", borderRadius: 5, backgroundColor: theme.colors.softStrong },
+  weekNav: { flexDirection: "row", justifyContent: "space-between", marginTop: 10 },
+  weekNavButton: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 4 },
+  weekNavArrow: { color: theme.colors.surface, fontSize: 21, lineHeight: 23 },
+  weekNavText: { color: "#ECEBFA", fontSize: 12, fontWeight: "600" },
+  weekDayCard: { padding: 11, borderRadius: 18 },
+  weekDaySelected: { borderColor: theme.colors.primary, backgroundColor: "#FCFAFF" },
+  weekDateBlock: { width: 42, height: 52, borderRadius: 13, backgroundColor: theme.colors.soft, alignItems: "center", justifyContent: "center" },
+  weekDateDay: { color: theme.colors.primaryDark, fontSize: 10, fontWeight: "700" },
+  weekDateNumber: { color: theme.colors.ink, fontSize: 17, fontWeight: "800", marginTop: 1 },
+  weekDayContent: { flex: 1, minWidth: 0, paddingHorizontal: 10 },
+  weekDayTitleRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  weekDayTitle: { color: theme.colors.ink, fontSize: 12, fontWeight: "700" },
+  weekDayProgress: { color: theme.colors.primary, fontSize: 11, fontWeight: "800" },
+  weekDayTrack: { height: 4, borderRadius: 4, backgroundColor: theme.colors.soft, marginTop: 7, overflow: "hidden" },
+  weekDayFill: { height: "100%", borderRadius: 4, backgroundColor: theme.colors.primary },
+  weekDaySubtitle: { color: theme.colors.muted, fontSize: 10, marginTop: 7 },
+  weekOpenButton: { width: 26, height: 34, alignItems: "center", justifyContent: "center" },
+  weekOpenArrow: { fontSize: 26, color: theme.colors.primary, lineHeight: 30 },
+  historySummary: { flexDirection: "row", alignItems: "center", padding: 16, backgroundColor: theme.colors.soft, borderColor: theme.colors.soft },
+  historySummaryIcon: { width: 46, height: 46, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.surface, marginRight: 12 },
+  historySummaryText: { flex: 1 },
+  historySummaryNumber: { color: theme.colors.primaryDark, fontSize: 22, fontWeight: "800" },
+  historySummaryLabel: { color: theme.colors.muted, fontSize: 10, marginTop: 2 },
+  historySummaryDivider: { width: 1, height: 39, backgroundColor: theme.colors.border, marginHorizontal: 12 },
+  historyDateHeading: { flexDirection: "row", alignItems: "center", gap: 11, marginTop: 8, marginBottom: 9 },
+  historyDateIcon: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.soft },
+  historyDateDay: { color: theme.colors.primaryDark, fontSize: 17, fontWeight: "800" },
+  historyDateTitle: { color: theme.colors.ink, fontSize: 14, fontWeight: "800", textTransform: "capitalize" },
+  historyCard: { paddingVertical: 4, paddingHorizontal: 13 },
+  journalCard: { padding: 16 },
+  journalDateBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 15 },
+  journalDateCenter: { flex: 1, alignItems: "center", paddingHorizontal: 8 },
+  journalDateTitle: { color: theme.colors.ink, fontSize: 14, fontWeight: "800", textTransform: "capitalize", textAlign: "center" },
+  journalDateSubtitle: { color: theme.colors.primary, fontSize: 9, fontWeight: "800", letterSpacing: 1.1, marginTop: 4 },
+  journalDivider: { height: 1, backgroundColor: theme.colors.border, marginBottom: 16 },
+  journalNoteInput: { minHeight: 115, paddingTop: 12, lineHeight: 21 },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   header: {
     flexDirection: "row",
@@ -1614,23 +1715,30 @@ const s = StyleSheet.create({
   chipTextActive: { color: "white", fontWeight: "700" },
   tabbar: {
     flexDirection: "row",
-    paddingHorizontal: 6,
-    paddingTop: 7,
+    paddingHorizontal: 10,
+    paddingTop: 8,
     paddingBottom: 10,
     backgroundColor: theme.colors.surface,
     borderTopWidth: 1,
     borderColor: theme.colors.border,
+    shadowColor: theme.colors.primaryDark,
+    shadowOffset: { width: 0, height: -3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 8,
   },
   tab: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 4,
-    borderRadius: 12,
+    paddingVertical: 2,
+    gap: 2,
   },
-  tabActive: { backgroundColor: theme.colors.soft },
-  tabIcon: { fontSize: 20, color: theme.colors.muted },
-  tabLabel: { fontSize: 10, color: theme.colors.muted, marginTop: 2 },
+  tabActive: { backgroundColor: "transparent" },
+  tabIconWrap: { width: 40, height: 29, alignItems: "center", justifyContent: "center", borderRadius: 12 },
+  tabIconWrapActive: { backgroundColor: theme.colors.soft },
+  tabIcon: { fontSize: 19, lineHeight: 23, color: theme.colors.muted },
+  tabLabel: { fontSize: 10, color: theme.colors.muted, marginTop: 1 },
   tabTextActive: { color: theme.colors.primary, fontWeight: "700" },
   modal: { flex: 1, backgroundColor: theme.colors.canvas },
   brandLockup: {
