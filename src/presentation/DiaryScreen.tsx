@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -94,6 +95,8 @@ const periodLabel: Record<Period, string> = {
   pm: "Noite",
   both: "Manhã e noite",
 };
+const accountDeletionUrl =
+  "https://skindiary-fawn.vercel.app/account-deletion.html";
 
 export function DiaryScreen({
   user,
@@ -363,6 +366,14 @@ export function DiaryScreen({
             onExport={exportBackup}
             onImport={importBackup}
             onSignOut={confirmSignOut}
+            onRequestDeletion={() =>
+              Linking.openURL(accountDeletionUrl).catch(() =>
+                Alert.alert(
+                  "Não foi possível abrir o link",
+                  `Acesse ${accountDeletionUrl} para solicitar a exclusão da conta e dos dados.`,
+                ),
+              )
+            }
           />
         )}
       </ScrollView>
@@ -1001,6 +1012,7 @@ function JournalView({
   onExport,
   onImport,
   onSignOut,
+  onRequestDeletion,
 }: {
   date: Date;
   value: JournalEntry;
@@ -1009,6 +1021,7 @@ function JournalView({
   onExport: () => void;
   onImport: () => void;
   onSignOut: () => void;
+  onRequestDeletion: () => void;
 }) {
   const [skin, setSkin] = useState<SkinCondition>(value.skin);
   const [note, setNote] = useState(value.note);
@@ -1077,6 +1090,19 @@ function JournalView({
             onPress={onImport}
           />
         </View>
+      </Card>
+      <Card style={s.privacyCard}>
+        <Text style={s.privacyCardTitle}>Conta e privacidade</Text>
+        <Muted style={s.privacyCardDescription}>
+          Você pode solicitar a exclusão da sua conta e dos dados associados ao Skindiary.
+        </Muted>
+        <Pressable
+          accessibilityRole="link"
+          onPress={onRequestDeletion}
+          style={s.privacyLink}
+        >
+          <Text style={s.privacyLinkText}>Solicitar exclusão da conta e dos dados</Text>
+        </Pressable>
       </Card>
       <Button title="Sair da conta" variant="text" onPress={onSignOut} />
     </>
@@ -1412,6 +1438,11 @@ const s = StyleSheet.create({
   journalDateSubtitle: { color: theme.colors.primary, fontSize: 9, fontWeight: "800", letterSpacing: 1.1, marginTop: 4 },
   journalDivider: { height: 1, backgroundColor: theme.colors.border, marginBottom: 16 },
   journalNoteInput: { minHeight: 115, paddingTop: 12, lineHeight: 21 },
+  privacyCard: { padding: 16, backgroundColor: theme.colors.soft, borderColor: theme.colors.soft },
+  privacyCardTitle: { color: theme.colors.ink, fontSize: 15, fontWeight: "800" },
+  privacyCardDescription: { marginTop: 4, marginBottom: 12 },
+  privacyLink: { alignSelf: "flex-start", paddingVertical: 4 },
+  privacyLinkText: { color: theme.colors.primaryDark, fontSize: 13, fontWeight: "800", textDecorationLine: "underline" },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   header: {
     flexDirection: "row",

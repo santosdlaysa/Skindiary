@@ -4,6 +4,9 @@
     "slug": "skindiary",
     "scheme": "skindiary",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "icon": "./icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -46,6 +49,9 @@
         "projectId": "0c2e53c5-e50c-42d5-9c46-59c974c29f82"
       }
     },
-    "owner": "skindiary"
+    "owner": "skindiary",
+    "updates": {
+      "url": "https://u.expo.dev/0c2e53c5-e50c-42d5-9c46-59c974c29f82"
+    }
   }
 }
