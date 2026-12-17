@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AppState,
   ActivityIndicator,
   Alert,
   Image,
-  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -38,6 +37,8 @@ import {
   Period,
   Product,
   SkinCondition,
+  SkinType,
+  skinTypes,
   starterProducts,
 } from "../domain/models";
 import {
@@ -95,46 +96,60 @@ const periodLabel: Record<Period, string> = {
   pm: "Noite",
   both: "Manhã e noite",
 };
-const accountDeletionUrl =
-  "https://skindiary-fawn.vercel.app/account-deletion.html";
-
 export function DiaryScreen({
   user,
   auth,
   useCases,
+  onAccountDeleted,
 }: {
   user: AuthUser;
   auth: AuthRepository;
   useCases: DiaryUseCases;
+  onAccountDeleted: (userId: string) => void;
 }) {
   const [state, setState] = useState<DiaryState>(emptyDiary());
   const [tab, setTab] = useState<Tab>("today");
   const [selected, setSelected] = useState(new Date());
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [sync, setSync] = useState("Carregando seus dados…");
   const [editor, setEditor] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [savingSetup, setSavingSetup] = useState(false);
+  const deletionInProgress = useRef(false);
+  const setupWriteInProgress = useRef(false);
+  const onboardingEnabled = user.onboardingEnabled === true;
+  const syncPending = useCallback(() => {
+    useCases
+      .syncPending(user.id)
+      .then(() => setSync("Sincronizado"))
+      .catch(() => setSync("Salvo no dispositivo · sincronização pendente"));
+  }, [user.id, useCases]);
   useEffect(() => {
     let alive = true;
     setLoaded(false);
+    setLoadFailed(false);
     useCases
-      .load(user.id)
+      .load(user.id, !onboardingEnabled)
       .then(async (data) => {
         if (!alive) return;
-        const seeded = {
-          ...data,
-          products: data.products.length ? data.products : starterProducts,
-        };
+        const seedProducts = !onboardingEnabled && !data.products.length;
+        const seeded = seedProducts ? { ...data, products: starterProducts } : data;
         setState(seeded);
         setLoaded(true);
         setSync("Dados carregados");
-        if (!data.products.length)
+        if (seedProducts)
           try {
             await useCases.save(user.id, seeded);
           } catch {}
       })
       .catch(() => {
-        if (alive) {
+        if (!alive) return;
+        if (onboardingEnabled) {
+          setLoadFailed(true);
+        } else {
           setState({ ...emptyDiary(), products: starterProducts });
           setLoaded(true);
           setSync("Modo offline · alterações serão sincronizadas depois");
@@ -143,18 +158,16 @@ export function DiaryScreen({
     return () => {
       alive = false;
     };
-  }, [user.id, useCases]);
+  }, [user.id, useCases, onboardingEnabled, loadAttempt]);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
-      if (nextState !== "active" || !loaded) return;
-      useCases
-        .syncPending(user.id)
-        .then(() => setSync("Sincronizado"))
-        .catch(() => setSync("Salvo no dispositivo · sincronização pendente"));
+      if (nextState !== "active" || !loaded || deletionInProgress.current) return;
+      syncPending();
     });
     return () => subscription.remove();
-  }, [loaded, user.id, useCases]);
+  }, [loaded, syncPending]);
   const persist = (next: DiaryState) => {
+    if (deletionInProgress.current) return;
     setState(next);
     setSync("Salvando…");
     useCases
@@ -162,6 +175,28 @@ export function DiaryScreen({
       .then(() => setSync("Sincronizado"))
       .catch(() => setSync("Salvo no dispositivo · sincronização pendente"));
   };
+  const saveSetup = async (next: DiaryState) => {
+    if (setupWriteInProgress.current) return;
+    setupWriteInProgress.current = true;
+    setSavingSetup(true);
+    try {
+      await useCases.saveLocal(user.id, next);
+      setState(next);
+      setSync("Sincronizando…");
+      syncPending();
+    } catch {
+      Alert.alert("Não foi possível salvar", "Tente novamente para continuar.");
+    } finally {
+      setupWriteInProgress.current = false;
+      setSavingSetup(false);
+    }
+  };
+  const finishProductStep = (product?: Product) =>
+    saveSetup({
+      ...state,
+      products: product ? [...state.products, product] : state.products,
+      onboarding: { productStepDone: true },
+    });
   const routine = (date: Date, period: "am" | "pm") =>
     state.products
       .filter(
@@ -232,9 +267,13 @@ export function DiaryScreen({
       const next = JSON.parse(raw) as DiaryState;
       if (!Array.isArray(next.products) || !next.checks || !next.journal)
         throw Error();
+      const skinType = next.onboarding?.skinType;
+      const onboarding = skinType && skinTypes.includes(skinType)
+        ? { productStepDone: true as const, skinType }
+        : state.onboarding;
       Alert.alert("Importar backup", "Isso substituirá seus dados atuais.", [
         { text: "Cancelar", style: "cancel" },
-        { text: "Importar", onPress: () => persist(next) },
+        { text: "Importar", onPress: () => persist({ ...next, onboarding }) },
       ]);
     } catch {
       Alert.alert(
@@ -256,15 +295,95 @@ export function DiaryScreen({
       },
     ]);
 
-  if (!loaded)
+  const deleteAccount = async () => {
+    if (deletionInProgress.current) return;
+    deletionInProgress.current = true;
+    setDeletingAccount(true);
+
+    try {
+      await auth.deleteAccount(user.id);
+    } catch {
+      deletionInProgress.current = false;
+      setDeletingAccount(false);
+      Alert.alert(
+        "Exclusão não confirmada",
+        "Verifique sua conexão e tente novamente.",
+      );
+      return;
+    }
+
+    const cleanup = await Promise.allSettled([
+      useCases.clearLocal(user.id),
+      auth.getSession().then((session) => {
+        if (session?.id === user.id) return auth.signOut("local");
+      }),
+    ]);
+    onAccountDeleted(user.id);
+    Alert.alert(
+      "Conta excluída",
+      cleanup.every((result) => result.status === "fulfilled")
+        ? "Sua conta e os dados associados foram excluídos."
+        : "Sua conta e os dados sincronizados foram excluídos. Desinstale o app para limpar os dados que ainda possam estar neste aparelho.",
+    );
+  };
+
+  const confirmAccountDeletion = () =>
+    Alert.alert(
+      "Excluir conta?",
+      "Sua conta, rotina, produtos, histórico e diário serão excluídos definitivamente. Os arquivos de backup que você exportou ficam sob seu controle.",
+      [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Excluir conta", style: "destructive", onPress: deleteAccount },
+      ],
+    );
+
+  if (loadFailed)
+    return (
+      <Screen>
+        <View style={s.loading}>
+          <Body>Não foi possível carregar sua rotina.</Body>
+          <Button title="Tentar novamente" onPress={() => setLoadAttempt((n) => n + 1)} />
+          <Button title="Sair da conta" variant="text" onPress={confirmSignOut} />
+        </View>
+      </Screen>
+    );
+  if (!loaded || deletingAccount)
     return (
       <Screen>
         <View style={s.loading}>
           <ActivityIndicator color={theme.colors.primary} />
-          <Muted>{sync}</Muted>
+          <Muted>
+            {deletingAccount ? "Excluindo sua conta…" : sync}
+          </Muted>
         </View>
       </Screen>
     );
+  if (onboardingEnabled && !state.onboarding?.skinType) {
+    return (
+      <Screen>
+        {state.onboarding?.productStepDone ? (
+          <ScrollView contentContainerStyle={[s.onboardingForm, s.skinSetup]}>
+            <SetupHeading step={2} title="Como é sua pele?" />
+            <SkinTypeForm
+              buttonTitle="Começar minha rotina"
+              saving={savingSetup}
+              onSave={(skinType) => saveSetup({
+                ...state,
+                onboarding: { productStepDone: true, skinType },
+              })}
+            />
+          </ScrollView>
+        ) : (
+          <ProductForm
+            initial={null}
+            onSave={finishProductStep}
+            onSkip={() => finishProductStep()}
+            saving={savingSetup}
+          />
+        )}
+      </Screen>
+    );
+  }
   const selectedJournal = state.journal[dateKey(selected)] ?? {
     skin: "Normal",
     note: "",
@@ -356,6 +475,11 @@ export function DiaryScreen({
           <JournalView
             date={selected}
             value={selectedJournal}
+            skinType={state.onboarding?.skinType}
+            onSaveSkinType={(skinType) => persist({
+              ...state,
+              onboarding: { productStepDone: true, skinType },
+            })}
             shift={shift}
             onSave={(entry) =>
               persist({
@@ -366,14 +490,7 @@ export function DiaryScreen({
             onExport={exportBackup}
             onImport={importBackup}
             onSignOut={confirmSignOut}
-            onRequestDeletion={() =>
-              Linking.openURL(accountDeletionUrl).catch(() =>
-                Alert.alert(
-                  "Não foi possível abrir o link",
-                  `Acesse ${accountDeletionUrl} para solicitar a exclusão da conta e dos dados.`,
-                ),
-              )
-            }
+            onDeleteAccount={confirmAccountDeletion}
           />
         )}
       </ScrollView>
@@ -1007,24 +1124,29 @@ function HistoryView({ state }: { state: DiaryState }) {
 function JournalView({
   date,
   value,
+  skinType,
+  onSaveSkinType,
   shift,
   onSave,
   onExport,
   onImport,
   onSignOut,
-  onRequestDeletion,
+  onDeleteAccount,
 }: {
   date: Date;
   value: JournalEntry;
+  skinType?: SkinType;
+  onSaveSkinType: (skinType: SkinType) => void;
   shift: (n: number) => void;
   onSave: (e: JournalEntry) => void;
   onExport: () => void;
   onImport: () => void;
   onSignOut: () => void;
-  onRequestDeletion: () => void;
+  onDeleteAccount: () => void;
 }) {
   const [skin, setSkin] = useState<SkinCondition>(value.skin);
   const [note, setNote] = useState(value.note);
+  const [editingSkinType, setEditingSkinType] = useState(false);
   useEffect(() => {
     setSkin(value.skin);
     setNote(value.note);
@@ -1035,6 +1157,29 @@ function JournalView({
         <Text style={s.pageTitle}>Diário da pele</Text>
         <Text style={s.pageSubtitle}>Registre como sua pele se sente.</Text>
       </View>
+      {skinType && (
+        <Card>
+          <Text style={ui.label}>Meu tipo de pele</Text>
+          {editingSkinType ? (
+            <>
+              <SkinTypeForm
+                initial={skinType}
+                buttonTitle="Salvar tipo de pele"
+                onSave={(next) => {
+                  onSaveSkinType(next);
+                  setEditingSkinType(false);
+                }}
+              />
+              <Button title="Cancelar" variant="text" onPress={() => setEditingSkinType(false)} />
+            </>
+          ) : (
+            <View style={s.row}>
+              <Body>{skinType}</Body>
+              <Button title="Alterar" variant="text" onPress={() => setEditingSkinType(true)} />
+            </View>
+          )}
+        </Card>
+      )}
       <Card style={s.journalCard}>
         <View style={s.journalDateBar}>
           <Pressable accessibilityRole="button" accessibilityLabel="Dia anterior" onPress={() => shift(-1)} style={s.dateArrow}><Text style={s.dateArrowText}>‹</Text></Pressable>
@@ -1094,14 +1239,14 @@ function JournalView({
       <Card style={s.privacyCard}>
         <Text style={s.privacyCardTitle}>Conta e privacidade</Text>
         <Muted style={s.privacyCardDescription}>
-          Você pode solicitar a exclusão da sua conta e dos dados associados ao Skindiary.
+          Exclua sua conta e os dados associados ao Skindiary.
         </Muted>
         <Pressable
-          accessibilityRole="link"
-          onPress={onRequestDeletion}
-          style={s.privacyLink}
+          accessibilityRole="button"
+          onPress={onDeleteAccount}
+          style={s.privacyAction}
         >
-          <Text style={s.privacyLinkText}>Solicitar exclusão da conta e dos dados</Text>
+          <Text style={s.privacyActionText}>Excluir conta</Text>
         </Pressable>
       </Card>
       <Button title="Sair da conta" variant="text" onPress={onSignOut} />
@@ -1147,28 +1292,51 @@ function ProductEditor({
   onClose: () => void;
   onSave: (p: Product) => void;
 }) {
-  const [name, setName] = useState(""),
-    [brand, setBrand] = useState(""),
-    [category, setCategory] = useState<Category>("Limpeza"),
-    [period, setPeriod] = useState<Period>("both"),
-    [daysSelected, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]),
-    [notes, setNotes] = useState(""),
-    [expiry, setExpiry] = useState(""),
-    [enabled, setEnabled] = useState(true),
-    [photo, setPhoto] = useState<string | undefined>();
-  useEffect(() => {
-    if (visible) {
-      setName(initial?.name ?? "");
-      setBrand(initial?.brand ?? "");
-      setCategory(initial?.category ?? "Limpeza");
-      setPeriod(initial?.period ?? "both");
-      setDays(initial?.days ?? [0, 1, 2, 3, 4, 5, 6]);
-      setNotes(initial?.notes ?? "");
-      setExpiry(initial?.expiry ?? "");
-      setEnabled(initial?.enabled ?? true);
-      setPhoto(initial?.photo);
-    }
-  }, [visible, initial]);
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}
+    >
+      {visible && (
+        <ProductForm
+          key={initial?.id ?? "new"}
+          initial={initial}
+          onClose={onClose}
+          onSave={onSave}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function ProductForm({
+  initial,
+  onClose,
+  onSave,
+  onSkip,
+  saving = false,
+}: {
+  initial: Product | null;
+  onSave: (p: Product) => void;
+  onClose?: () => void;
+  onSkip?: () => void;
+  saving?: boolean;
+}) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [brand, setBrand] = useState(initial?.brand ?? "");
+  const [category, setCategory] = useState<Category>(
+    initial?.category ?? "Limpeza",
+  );
+  const [period, setPeriod] = useState<Period>(initial?.period ?? "both");
+  const [daysSelected, setDays] = useState<number[]>(
+    initial?.days ?? [0, 1, 2, 3, 4, 5, 6],
+  );
+  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [expiry, setExpiry] = useState(initial?.expiry ?? "");
+  const [enabled, setEnabled] = useState(initial?.enabled ?? true);
+  const [photo, setPhoto] = useState(initial?.photo);
   const choosePhoto = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
@@ -1223,100 +1391,155 @@ function ProductEditor({
     });
   };
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={s.modal}>
-        <ScrollView
-          contentContainerStyle={{ padding: 20, paddingBottom: 40 }}
-          keyboardShouldPersistTaps="handled"
-        >
+    <View style={s.modal}>
+      <ScrollView
+        contentContainerStyle={onSkip ? s.onboardingForm : s.modalForm}
+        keyboardShouldPersistTaps="handled"
+      >
+        {onSkip ? (
+          <SetupHeading step={1} title="Cadastre seu primeiro produto" />
+        ) : (
           <Text style={s.modalTitle}>
             {initial ? "Editar produto" : "Novo produto"}
           </Text>
-          <Field
-            label="Nome do produto"
-            value={name}
-            onChangeText={setName}
-            maxLength={100}
-          />
+        )}
+        <Field
+          label="Nome do produto"
+          placeholder={onSkip ? "Ex.: Protetor solar" : undefined}
+          value={name}
+          onChangeText={setName}
+          maxLength={100}
+        />
+        {!onSkip && (
           <Field
             label="Marca"
             value={brand}
             onChangeText={setBrand}
             maxLength={60}
           />
-          <Text style={ui.label}>Categoria</Text>
-          <ChoiceRow
-            values={categories}
-            value={category}
-            onChange={setCategory}
-          />
-          <Text style={ui.label}>Horário</Text>
-          <ChoiceRow
-            values={["both", "am", "pm"] as Period[]}
-            labels={["Manhã e noite", "Manhã", "Noite"]}
-            value={period}
-            onChange={setPeriod}
-          />
-          <Text style={ui.label}>Dias de uso</Text>
-          <View style={s.chips}>
-            {days.map((d, i) => (
-              <Pressable
-                key={d}
-                onPress={() =>
-                  setDays((a) =>
-                    a.includes(i) ? a.filter((x) => x !== i) : [...a, i],
-                  )
-                }
-                style={[s.chip, daysSelected.includes(i) && s.chipActive]}
-              >
-                <Text
-                  style={[
-                    s.chipText,
-                    daysSelected.includes(i) && s.chipTextActive,
-                  ]}
+        )}
+        <Text style={ui.label}>Categoria</Text>
+        <ChoiceRow
+          values={categories}
+          value={category}
+          onChange={setCategory}
+        />
+        <Text style={ui.label}>Horário</Text>
+        <ChoiceRow
+          values={["both", "am", "pm"] as Period[]}
+          labels={["Manhã e noite", "Manhã", "Noite"]}
+          value={period}
+          onChange={setPeriod}
+        />
+        {onSkip ? (
+          <View style={s.setupActions}>
+            <Muted>
+              O produto será incluído todos os dias. Você pode alterar os dias
+              em Produtos.
+            </Muted>
+            <Button
+              title={saving ? "Salvando…" : "Salvar e continuar"}
+              disabled={saving || !name.trim()}
+              onPress={submit}
+            />
+            <Button
+              title="Cadastrar depois"
+              variant="text"
+              disabled={saving}
+              onPress={onSkip}
+            />
+          </View>
+        ) : (
+          <>
+            <Text style={ui.label}>Dias de uso</Text>
+            <View style={s.chips}>
+              {days.map((d, i) => (
+                <Pressable
+                  key={d}
+                  onPress={() =>
+                    setDays((a) =>
+                      a.includes(i) ? a.filter((x) => x !== i) : [...a, i],
+                    )
+                  }
+                  style={[s.chip, daysSelected.includes(i) && s.chipActive]}
                 >
-                  {d}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Field
-            label="Modo de uso / observações"
-            value={notes}
-            onChangeText={setNotes}
-            multiline
-            textAlignVertical="top"
-            style={{ minHeight: 86 }}
-          />
-          <Field
-            label="Validade (opcional)"
-            value={expiry}
-            onChangeText={setExpiry}
-            placeholder="AAAA-MM-DD"
-          />
-          <Button
-            title={photo ? "Trocar foto" : "Adicionar foto"}
-            variant="secondary"
-            onPress={choosePhoto}
-          />
-          {photo && <Image source={{ uri: photo }} style={s.preview} />}
-          <Pressable onPress={() => setEnabled((v) => !v)} style={s.enabled}>
-            <Text style={s.productName}>
-              {enabled ? "☑" : "☐"} Incluir na rotina
-            </Text>
-          </Pressable>
-          <View style={s.row}>
-            <Button title="Salvar produto" onPress={submit} />
-            <Button title="Cancelar" variant="secondary" onPress={onClose} />
-          </View>
-        </ScrollView>
-      </View>
-    </Modal>
+                  <Text
+                    style={[
+                      s.chipText,
+                      daysSelected.includes(i) && s.chipTextActive,
+                    ]}
+                  >
+                    {d}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Field
+              label="Modo de uso / observações"
+              value={notes}
+              onChangeText={setNotes}
+              multiline
+              textAlignVertical="top"
+              style={{ minHeight: 86 }}
+            />
+            <Field
+              label="Validade (opcional)"
+              value={expiry}
+              onChangeText={setExpiry}
+              placeholder="AAAA-MM-DD"
+            />
+            <Button
+              title={photo ? "Trocar foto" : "Adicionar foto"}
+              variant="secondary"
+              onPress={choosePhoto}
+            />
+            {photo && <Image source={{ uri: photo }} style={s.preview} />}
+            <Pressable onPress={() => setEnabled((v) => !v)} style={s.enabled}>
+              <Text style={s.productName}>
+                {enabled ? "☑" : "☐"} Incluir na rotina
+              </Text>
+            </Pressable>
+            <View style={s.row}>
+              <Button title="Salvar produto" onPress={submit} />
+              <Button title="Cancelar" variant="secondary" onPress={onClose} />
+            </View>
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+function SetupHeading({ step, title }: { step: 1 | 2; title: string }) {
+  return (
+    <View style={s.setupHeading}>
+      <Muted>Passo {step} de 2</Muted>
+      <Text accessibilityRole="header" style={s.pageTitle}>
+        {title}
+      </Text>
+    </View>
+  );
+}
+function SkinTypeForm({
+  initial,
+  buttonTitle,
+  onSave,
+  saving = false,
+}: {
+  initial?: SkinType;
+  buttonTitle: string;
+  onSave: (skinType: SkinType) => void;
+  saving?: boolean;
+}) {
+  const [value, setValue] = useState<SkinType | undefined>(initial);
+  return (
+    <View style={s.skinTypeForm}>
+      <ChoiceRow values={skinTypes} value={value} onChange={setValue} />
+      <Button
+        title={saving ? "Salvando…" : buttonTitle}
+        disabled={!value || saving}
+        onPress={() => value && onSave(value)}
+      />
+    </View>
   );
 }
 function ChoiceRow<T extends string>({
@@ -1325,16 +1548,18 @@ function ChoiceRow<T extends string>({
   onChange,
   labels,
 }: {
-  values: T[];
-  value: T;
+  values: readonly T[];
+  value?: T;
   onChange: (v: T) => void;
   labels?: string[];
 }) {
   return (
-    <View style={s.chips}>
+    <View style={s.chips} accessibilityRole="radiogroup">
       {values.map((v, i) => (
         <Pressable
           key={v}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: value === v }}
           onPress={() => onChange(v)}
           style={[s.chip, value === v && s.chipActive]}
         >
@@ -1349,6 +1574,12 @@ function ChoiceRow<T extends string>({
 
 const s = StyleSheet.create({
   content: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 22 },
+  modalForm: { padding: 20, paddingBottom: 40 },
+  onboardingForm: { width: "100%", maxWidth: 560, alignSelf: "center", paddingTop: 26, paddingBottom: 36 },
+  skinSetup: { flexGrow: 1, justifyContent: "center" },
+  setupHeading: { gap: 8, marginBottom: 20 },
+  setupActions: { gap: 12, marginTop: 15 },
+  skinTypeForm: { gap: 16 },
   pageIntro: { marginTop: 4, marginBottom: 15 },
   pageTitle: {
     color: theme.colors.ink,
@@ -1441,8 +1672,8 @@ const s = StyleSheet.create({
   privacyCard: { padding: 16, backgroundColor: theme.colors.soft, borderColor: theme.colors.soft },
   privacyCardTitle: { color: theme.colors.ink, fontSize: 15, fontWeight: "800" },
   privacyCardDescription: { marginTop: 4, marginBottom: 12 },
-  privacyLink: { alignSelf: "flex-start", paddingVertical: 4 },
-  privacyLinkText: { color: theme.colors.primaryDark, fontSize: 13, fontWeight: "800", textDecorationLine: "underline" },
+  privacyAction: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
+  privacyActionText: { color: theme.colors.danger, fontSize: 14, fontWeight: "800", textDecorationLine: "underline" },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   header: {
     flexDirection: "row",

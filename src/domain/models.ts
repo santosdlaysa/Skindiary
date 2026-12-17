@@ -3,6 +3,8 @@ export type Category =
   "Limpeza" | "Tratamento" | "Hidratação" | "Proteção solar" | "Outro";
 export type SkinCondition =
   "Normal" | "Hidratada" | "Ressecada" | "Oleosa" | "Sensível" | "Irritada";
+export const skinTypes = ["Normal", "Seca", "Oleosa", "Mista", "Não sei ainda"] as const;
+export type SkinType = (typeof skinTypes)[number];
 
 export interface Product {
   id: string;
@@ -30,6 +32,7 @@ export interface DiaryState {
   products: Product[];
   checks: Record<string, ApplicationRecord>;
   journal: Record<string, JournalEntry>;
+  onboarding?: { productStepDone: true; skinType?: SkinType };
 }
 export const emptyDiary = (): DiaryState => ({
   products: [],

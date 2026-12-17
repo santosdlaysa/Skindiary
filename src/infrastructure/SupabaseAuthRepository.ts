@@ -12,6 +12,7 @@ export class SupabaseAuthRepository implements AuthRepository {
       id: user.id,
       email: user.email,
       name: typeof name === "string" ? name : undefined,
+      onboardingEnabled: user.user_metadata?.onboarding_version === 1,
     };
   }
   async signIn(email: string, password: string) {
@@ -26,7 +27,7 @@ export class SupabaseAuthRepository implements AuthRepository {
       email,
       password,
       options: {
-        data: { name },
+        data: { name, onboarding_version: 1 },
         emailRedirectTo: "skindiary://auth/callback?flow=signup",
       },
     });
@@ -43,9 +44,29 @@ export class SupabaseAuthRepository implements AuthRepository {
     const { error } = await supabase.auth.updateUser({ password });
     if (error) throw error;
   }
-  async signOut() {
-    const { error } = await supabase.auth.signOut();
+  async signOut(scope: "local" | "global" = "global") {
+    const { error } = await supabase.auth.signOut({ scope });
     if (error) throw error;
+  }
+  async deleteAccount(userId: string) {
+    const {
+      data: { session },
+      error: sessionError,
+    } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (session?.user.id !== userId) {
+      throw new Error("A sessão da conta foi encerrada.");
+    }
+
+    const { error, response } = await supabase.functions.invoke(
+      "delete-account",
+      {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      },
+    );
+    if (error) throw error;
+    if (response?.status !== 204)
+      throw new Error("A exclusão da conta não foi confirmada.");
   }
   async getSession() {
     const { data, error } = await supabase.auth.getSession();

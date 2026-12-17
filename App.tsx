@@ -77,6 +77,9 @@ export default function App() {
               user={user}
               auth={auth}
               useCases={diary}
+              onAccountDeleted={(userId) =>
+                setUser((current) => (current?.id === userId ? null : current))
+              }
             />
           ) : (
             <AuthScreen auth={auth} />
