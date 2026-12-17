@@ -1,5 +1,7 @@
-import React, { useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Keyboard,
@@ -14,8 +16,10 @@ import {
 import { AuthRepository } from "../application/ports";
 import { Body, Button, Card, Field, Muted, Screen } from "./components/UI";
 import { theme } from "./theme";
+import { WelcomeScreen } from "./WelcomeScreen";
 
 type Mode = "login" | "signup" | "forgot" | "recovery";
+const welcomeSeenKey = "skindiary:welcome-seen:v1";
 export function AuthScreen({
   auth,
   recovery = false,
@@ -32,7 +36,23 @@ export function AuthScreen({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmationEmail, setConfirmationEmail] = useState<string>();
+  const [welcomeSeen, setWelcomeSeen] = useState<boolean | null>(null);
   const activeMode = recovery ? "recovery" : mode;
+  useEffect(() => {
+    if (recovery || welcomeSeen !== null) return;
+    let active = true;
+    AsyncStorage.getItem(welcomeSeenKey).then(
+      (seen) => {
+        if (active) setWelcomeSeen(seen === "1");
+      },
+      () => {
+        if (active) setWelcomeSeen(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [recovery, welcomeSeen]);
   const submit = async () => {
     if (
       (activeMode !== "recovery" && !email.trim()) ||
@@ -89,6 +109,26 @@ export function AuthScreen({
       setBusy(false);
     }
   };
+  if (!recovery && welcomeSeen === null) {
+    return (
+      <Screen>
+        <View style={st.loading}>
+          <ActivityIndicator color={theme.colors.primary} />
+        </View>
+      </Screen>
+    );
+  }
+  if (!recovery && welcomeSeen === false) {
+    return (
+      <WelcomeScreen
+        onChoose={(nextMode) => {
+          setMode(nextMode);
+          setWelcomeSeen(true);
+          AsyncStorage.setItem(welcomeSeenKey, "1").catch(() => {});
+        }}
+      />
+    );
+  }
   if (!recovery && confirmationEmail) {
     return (
       <Screen>
@@ -296,6 +336,7 @@ export function AuthScreen({
   );
 }
 const st = StyleSheet.create({
+  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
   container: {
     flexGrow: 1,
     justifyContent: "center",
