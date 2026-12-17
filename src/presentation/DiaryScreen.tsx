@@ -39,7 +39,7 @@ import {
   SkinCondition,
   SkinType,
   skinTypes,
-  starterProducts,
+  withoutUnusedExamples,
 } from "../domain/models";
 import {
   Button,
@@ -132,33 +132,20 @@ export function DiaryScreen({
     setLoaded(false);
     setLoadFailed(false);
     useCases
-      .load(user.id, !onboardingEnabled)
-      .then(async (data) => {
+      .load(user.id)
+      .then((data) => {
         if (!alive) return;
-        const seedProducts = !onboardingEnabled && !data.products.length;
-        const seeded = seedProducts ? { ...data, products: starterProducts } : data;
-        setState(seeded);
+        setState(data);
         setLoaded(true);
         setSync("Dados carregados");
-        if (seedProducts)
-          try {
-            await useCases.save(user.id, seeded);
-          } catch {}
       })
       .catch(() => {
-        if (!alive) return;
-        if (onboardingEnabled) {
-          setLoadFailed(true);
-        } else {
-          setState({ ...emptyDiary(), products: starterProducts });
-          setLoaded(true);
-          setSync("Modo offline · alterações serão sincronizadas depois");
-        }
+        if (alive) setLoadFailed(true);
       });
     return () => {
       alive = false;
     };
-  }, [user.id, useCases, onboardingEnabled, loadAttempt]);
+  }, [user.id, useCases, loadAttempt]);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
       if (nextState !== "active" || !loaded || deletionInProgress.current) return;
@@ -273,7 +260,10 @@ export function DiaryScreen({
         : state.onboarding;
       Alert.alert("Importar backup", "Isso substituirá seus dados atuais.", [
         { text: "Cancelar", style: "cancel" },
-        { text: "Importar", onPress: () => persist({ ...next, onboarding }) },
+        {
+          text: "Importar",
+          onPress: () => persist(withoutUnusedExamples({ ...next, onboarding })),
+        },
       ]);
     } catch {
       Alert.alert(
@@ -358,10 +348,15 @@ export function DiaryScreen({
         </View>
       </Screen>
     );
-  if (onboardingEnabled && !state.onboarding?.skinType) {
+  const hasProducts = state.products.length > 0;
+  const hasHistory =
+    Object.keys(state.checks).length > 0 || Object.keys(state.journal).length > 0;
+  const showSetup =
+    onboardingEnabled || state.onboarding?.productStepDone || (!hasProducts && !hasHistory);
+  if (showSetup && !state.onboarding?.skinType) {
     return (
       <Screen>
-        {state.onboarding?.productStepDone ? (
+        {state.onboarding?.productStepDone || hasProducts ? (
           <ScrollView contentContainerStyle={[s.onboardingForm, s.skinSetup]}>
             <SetupHeading step={2} title="Como é sua pele?" />
             <SkinTypeForm

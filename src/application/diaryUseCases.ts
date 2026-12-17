@@ -1,17 +1,25 @@
-import { checkKey, DiaryState, emptyDiary, Product } from "../domain/models";
+import {
+  checkKey,
+  DiaryState,
+  emptyDiary,
+  Product,
+  withoutUnusedExamples,
+} from "../domain/models";
 import { DiaryRepository } from "./ports";
 
 export class DiaryUseCases {
   private readonly writeQueues = new Map<string, Promise<void>>();
   constructor(private readonly repository: DiaryRepository) {}
-  async load(userId: string, allowOfflineEmpty = true): Promise<DiaryState> {
+  async load(userId: string): Promise<DiaryState> {
     const local = await this.repository.loadLocal(userId);
+    let state: DiaryState;
     try {
-      return (await this.repository.load(userId)) ?? local ?? emptyDiary();
+      state = (await this.repository.load(userId)) ?? local ?? emptyDiary();
     } catch (error) {
-      if (!local && !allowOfflineEmpty) throw error;
-      return local ?? emptyDiary();
+      if (!local) throw error;
+      state = local;
     }
+    return withoutUnusedExamples(state);
   }
   save(userId: string, state: DiaryState) {
     return this.queueWrite(userId, () => this.repository.save(userId, state));

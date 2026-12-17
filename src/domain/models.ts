@@ -3,7 +3,13 @@ export type Category =
   "Limpeza" | "Tratamento" | "Hidratação" | "Proteção solar" | "Outro";
 export type SkinCondition =
   "Normal" | "Hidratada" | "Ressecada" | "Oleosa" | "Sensível" | "Irritada";
-export const skinTypes = ["Normal", "Seca", "Oleosa", "Mista", "Não sei ainda"] as const;
+export const skinTypes = [
+  "Normal",
+  "Seca",
+  "Oleosa",
+  "Mista",
+  "Não sei ainda",
+] as const;
 export type SkinType = (typeof skinTypes)[number];
 
 export interface Product {
@@ -46,7 +52,7 @@ export const checkKey = (
   period: Exclude<Period, "both">,
   id: string,
 ) => `${dateKey(date)}|${period}|${id}`;
-export const starterProducts: Product[] = [
+const legacyExampleProducts: Product[] = [
   {
     id: "centella",
     name: "Madagascar Centella Tone Brightening Gel Foam",
@@ -82,3 +88,36 @@ export const starterProducts: Product[] = [
     expiry: "",
   },
 ];
+
+export function withoutUnusedExamples(diary: DiaryState): DiaryState {
+  const usedProductIds = new Set(
+    Object.keys(diary.checks).map((key) => key.split("|")[2]),
+  );
+  const products = diary.products.filter((product) => {
+    const example = legacyExampleProducts.find(
+      (item) => item.id === product.id,
+    );
+    if (
+      !example ||
+      usedProductIds.has(product.id) ||
+      !Array.isArray(product.days)
+    )
+      return true;
+
+    return (
+      product.name !== example.name ||
+      product.brand !== example.brand ||
+      product.category !== example.category ||
+      product.period !== example.period ||
+      product.days.length !== example.days.length ||
+      product.days.some((day, index) => day !== example.days[index]) ||
+      product.notes !== example.notes ||
+      product.enabled !== example.enabled ||
+      product.expiry !== example.expiry ||
+      !!product.photo
+    );
+  });
+  return products.length === diary.products.length
+    ? diary
+    : { ...diary, products };
+}

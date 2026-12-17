@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   Alert,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { AuthRepository } from "../application/ports";
-import { Button, Card, Field, Muted, Screen } from "./components/UI";
+import { Body, Button, Card, Field, Muted, Screen } from "./components/UI";
 import { theme } from "./theme";
 
 type Mode = "login" | "signup" | "forgot" | "recovery";
@@ -30,6 +31,7 @@ export function AuthScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmationEmail, setConfirmationEmail] = useState<string>();
   const activeMode = recovery ? "recovery" : mode;
   const submit = async () => {
     if (
@@ -49,14 +51,21 @@ export function AuthScreen({
       if (activeMode === "login") {
         await auth.signIn(email.trim(), password);
       } else if (activeMode === "signup") {
-        const loggedIn = await auth.signUp(email.trim(), password, name.trim());
-        Alert.alert(
-          "Conta criada",
-          loggedIn
-            ? "Sua conta está pronta."
-            : "Confira seu e-mail para confirmar o cadastro.",
+        const submittedEmail = email.trim();
+        const loggedIn = await auth.signUp(
+          submittedEmail,
+          password,
+          name.trim(),
         );
-        if (!loggedIn) setMode("login");
+        if (loggedIn) {
+          Alert.alert("Conta criada", "Sua conta está pronta.");
+        } else {
+          Keyboard.dismiss();
+          setEmail(submittedEmail);
+          setPassword("");
+          setShowPassword(false);
+          setConfirmationEmail(submittedEmail);
+        }
       } else if (activeMode === "forgot") {
         await auth.resetPassword(email.trim());
         Alert.alert(
@@ -80,6 +89,36 @@ export function AuthScreen({
       setBusy(false);
     }
   };
+  if (!recovery && confirmationEmail) {
+    return (
+      <Screen>
+        <ScrollView contentContainerStyle={st.container}>
+          <Card style={[st.card, st.confirmationCard]}>
+            <Text
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+              style={st.heading}
+            >
+              E-mail de confirmação enviado
+            </Text>
+            <Body>
+              Enviamos um link de confirmação para{" "}
+              <Text style={st.confirmationAddress}>{confirmationEmail}</Text>.
+              Abra o e-mail e toque no link para ativar sua conta.
+            </Body>
+            <Muted>Se a mensagem não aparecer, confira a pasta de spam.</Muted>
+            <Button
+              title="Voltar ao login"
+              onPress={() => {
+                setMode("login");
+                setConfirmationEmail(undefined);
+              }}
+            />
+          </Card>
+        </ScrollView>
+      </Screen>
+    );
+  }
   return (
     <Screen>
       <KeyboardAvoidingView
@@ -315,6 +354,13 @@ const st = StyleSheet.create({
     maxWidth: 360,
   },
   card: { padding: 22, borderRadius: 25, marginBottom: 0 },
+  confirmationCard: {
+    width: "100%",
+    maxWidth: 460,
+    alignSelf: "center",
+    gap: 14,
+  },
+  confirmationAddress: { fontWeight: "700" },
   cardHeader: { marginBottom: 21 },
   heading: {
     fontSize: 20,
